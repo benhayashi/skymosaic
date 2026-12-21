@@ -1,12 +1,19 @@
 import datetime
 import math
 import os
+import re
 import threading
 import time
 from pathlib import Path
 from typing import Dict, List, Optional
 import cv2
 import numpy as np
+
+# Prevent multithreaded ffmpeg pthread_frame race condition on high-framerate RTSP
+os.environ.setdefault(
+    "OPENCV_FFMPEG_CAPTURE_OPTIONS",
+    "rtsp_transport;tcp|threads;1|fflags;nobuffer|flags;low_delay",
+)
 
 from backend.astrometry.camera_model import (
     build_camera_rotation_matrix,
@@ -148,8 +155,6 @@ class CameraStreamHandler:
             url = self.camera_cfg.url_or_path
             if not url:
                 return False
-            # Prevent multithreaded ffmpeg pthread_frame race condition on high-framerate RTSP
-            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|threads;1|fflags;nobuffer|flags;low_delay"
             self._cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
             return self._cap.isOpened()
         elif self.camera_cfg.source_type == CameraSourceType.USB:
@@ -311,6 +316,18 @@ class StreamManager:
                     frames[cam.id] = frame
         return frames
 
+    def get_handler_status(self, camera_id: str) -> Dict[str, object]:
+        handler = self.handlers.get(camera_id)
+        if not handler:
+            return {"is_running": False, "has_frame": False, "frame_shape": None}
+        with handler._lock:
+            frame = handler.latest_frame
+            return {
+                "is_running": handler._running,
+                "has_frame": frame is not None,
+                "frame_shape": list(frame.shape) if frame is not None else None,
+            }
+
     def save_test_shot(self, camera_id: str, output_dir: str = "data/test_shots") -> Optional[str]:
         """Captures a test shot from the given camera and saves it to disk."""
         frame = self.get_camera_frame(camera_id)
@@ -320,7 +337,8 @@ class StreamManager:
         out_path = Path(output_dir)
         out_path.mkdir(parents=True, exist_ok=True)
         timestamp_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%S")
-        filename = f"{camera_id}_{timestamp_str}.jpg"
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", camera_id)
+        filename = f"{safe_id}_{timestamp_str}.jpg"
         full_path = out_path / filename
 
         cv2.imwrite(str(full_path), frame)

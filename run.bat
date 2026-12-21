@@ -32,5 +32,5 @@ echo ⚙️ Creating Python virtual environment...
 python -m venv .venv
 call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
-python -m pip install fastapi "uvicorn[standard]" opencv-python-headless numpy scipy pydantic pytz httpx "imageio[ffmpeg]"
+python -m pip install -e .
 python main.py --host %HOST% --port %PORT% %*

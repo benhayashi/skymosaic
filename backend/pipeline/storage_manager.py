@@ -216,7 +216,8 @@ class StorageManager:
 
     def get_status(self) -> Dict[str, Any]:
         """Returns current sync status and disk space stats."""
-        status = dict(self._last_sync_status)
+        with self._lock:
+            status = dict(self._last_sync_status)
         remote_path = self.config.storage.remote_path
         if remote_path:
             test = self.test_remote_connection(remote_path)

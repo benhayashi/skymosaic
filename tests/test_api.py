@@ -1,6 +1,9 @@
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
-from backend.api.app import app
+import backend.api.app as api_module
+from backend.api.app import app, stitcher
+from backend.config import APP_VERSION
 
 client = TestClient(app)
 
@@ -122,12 +125,12 @@ def test_system_diagnostics_and_logs():
     assert v_res.status_code == 200
     v_data = v_res.json()
     assert "version" in v_data
-    assert v_data["version"] == "1.0.6"
+    assert v_data["version"] == APP_VERSION
 
     d_res = client.get("/api/system/diagnostic")
     assert d_res.status_code == 200
     d_data = d_res.json()
-    assert d_data["version"] == "1.0.6"
+    assert d_data["version"] == APP_VERSION
     assert "cameras_status" in d_data
     assert "platform" in d_data
     assert "uptime_seconds" in d_data
@@ -135,6 +138,72 @@ def test_system_diagnostics_and_logs():
     l_res = client.get("/api/system/logs")
     assert l_res.status_code == 200
     assert "text/plain" in l_res.headers["content-type"]
+
+
+def test_diagnostic_redacts_secrets():
+    orig_cfg = api_module.app_config.model_copy(deep=True)
+    try:
+        mutated = api_module.app_config.model_copy(deep=True)
+        mutated.cameras[0].url_or_path = "rtsp://admin:supersecret@192.168.1.50:554/stream1"
+        mutated.plugins.vision_masking.api_key = "sk-test-secret-key"
+        api_module.app_config = mutated
+
+        res = client.get("/api/system/diagnostic")
+        assert res.status_code == 200
+        body = res.text
+        assert "supersecret" not in body
+        assert "sk-test-secret-key" not in body
+        assert "***" in body
+        data = res.json()
+        assert data["config"]["plugins"]["vision_masking"]["api_key"] == "***"
+        assert data["config"]["cameras"][0]["url_or_path"] == "rtsp://***:***@192.168.1.50:554/stream1"
+        assert data["cameras_status"][0]["url_or_path"] == "rtsp://***:***@192.168.1.50:554/stream1"
+    finally:
+        api_module.app_config = orig_cfg
+
+
+def test_media_serving_blocks_config_and_traversal():
+    assert client.get("/data/config.json").status_code == 404
+    assert client.get("/data/archive/../../etc/passwd").status_code == 404
+
+    archive_dir = Path(api_module.app_config.data_dir) / "archive"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    sample_file = archive_dir / "_test_media_serve.jpg"
+    sample_file.write_bytes(b"\xff\xd8\xff\xe0test\xff\xd9")
+    try:
+        res = client.get(f"/data/archive/{sample_file.name}")
+        assert res.status_code == 200
+        assert res.content.startswith(b"\xff\xd8\xff")
+    finally:
+        if sample_file.exists():
+            sample_file.unlink()
+
+
+def test_detect_stars_rejects_outside_data_dir():
+    res = client.post("/api/calibration/detect_stars", json={"image_path": "/etc/passwd"})
+    assert res.status_code == 400
+
+
+def test_live_frame_query_params_do_not_mutate_config():
+    orig_ts = stitcher.config.stitching.overlay_timestamp
+    orig_fmt = stitcher.config.stitching.time_format
+    res = client.get("/api/sky/live.jpg?timestamp=false&time_format=local")
+    assert res.status_code == 200
+    assert stitcher.config.stitching.overlay_timestamp == orig_ts
+    assert stitcher.config.stitching.time_format == orig_fmt
+
+
+def test_add_camera_rejects_invalid_id():
+    res = client.post("/api/cameras", json={"id": "../evil", "name": "Bad Cam"})
+    assert res.status_code == 400
+
+
+def test_security_headers_present():
+    res = client.get("/api/system/version")
+    assert res.status_code == 200
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
 
 
 

@@ -107,7 +107,7 @@ class AutoCalibrationManager:
         sun_alt = sun_info.get("altitude_deg", 0.0)
 
         if not force and auto_cfg.require_night and sun_alt > -12.0:
-            msg = f"Skipped: Sun altitude is {sun_alt:.1f}° ({sun_info.get('state', 'twilight')}). Astronomical night (Sun <= -12°) required."
+            msg = f"Skipped: Sun altitude is {sun_alt:.1f}° ({sun_info.get('sky_state', 'twilight')}). Astronomical night (Sun <= -12°) required."
             logger.info(msg)
             res = {
                 "success": False,

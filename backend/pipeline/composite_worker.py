@@ -69,18 +69,56 @@ class CompositeWorker:
         frames = self.stream_manager.get_all_active_frames()
         return self.stitcher.stitch_frames(frames, overlay_annotations=False)
 
-    def get_annotated_composite(self) -> Optional[np.ndarray]:
+    def get_annotated_composite(
+        self,
+        overlay_timestamp: Optional[bool] = None,
+        time_format: Optional[str] = None,
+    ) -> Optional[np.ndarray]:
         clean = self.get_clean_composite()
-        return self.stitcher.render_dome_annotations(clean) if clean is not None else None
+        if clean is None:
+            return None
+        return self.stitcher.render_dome_annotations(
+            clean,
+            overlay_timestamp=overlay_timestamp,
+            time_format=time_format,
+        )
 
-    def get_jpeg(self, overlay: bool = True, quality: int = 88, use_cache: bool = True) -> Optional[bytes]:
-        key = (overlay, quality)
+    def get_jpeg(
+        self,
+        overlay: bool = True,
+        quality: int = 88,
+        use_cache: bool = True,
+        overlay_timestamp: Optional[bool] = None,
+        time_format: Optional[str] = None,
+    ) -> Optional[bytes]:
+        if overlay:
+            eff_ts = (
+                getattr(self.stitcher.config.stitching, "overlay_timestamp", True)
+                if overlay_timestamp is None
+                else overlay_timestamp
+            )
+            eff_fmt = (
+                getattr(self.stitcher.config.stitching, "time_format", "zulu")
+                if time_format is None
+                else time_format
+            )
+            key = (True, quality, eff_ts, eff_fmt)
+        else:
+            key = (False, quality, None, None)
+
         with self._lock:
             gen = self._generation
             cached = self._jpeg_cache.get(key)
             if use_cache and cached is not None and self._jpeg_cache.get("gen") == gen:
                 return cached
-        image = self.get_annotated_composite() if overlay else self.get_clean_composite()
+        image = (
+            self.get_annotated_composite(
+                overlay_timestamp=overlay_timestamp,
+                time_format=time_format,
+            )
+            if overlay
+            else self.get_clean_composite()
+        )
         if image is None:
             return None
         ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])

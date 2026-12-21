@@ -11,7 +11,7 @@ from backend.astrometry.camera_model import (
     project_world_point_to_camera,
 )
 from backend.astrometry.celestial import get_all_celestial_objects, get_sun_coordinates
-from backend.config import SkyViewConfig
+from backend.config import OperatingMode, SkyViewConfig
 from backend.plugins.metar_service import (
     fetch_metar,
     evaluate_aircraft_visibility,
@@ -97,7 +97,7 @@ class OpticalTrackerEngine:
 
     def update_config(self, config: SkyViewConfig) -> None:
         self.config = config
-        self.adsb_tracker.config = config.adsb
+        self.adsb_tracker.update_config(config.adsb)
         self.adsb_tracker.update_observer(config.observer)
         self.satellite_tracker.update_config(config.satellites)
         self.satellite_tracker.update_observer(config.observer)
@@ -502,6 +502,7 @@ class OpticalTrackerEngine:
             "timestamp": dt_utc.isoformat(),
             "mode": self.config.mode.value,
             "sky_state": sun_info["sky_state"],
+            "sun": sun_info,
             "weather": weather_output,
             "metar": metar,
             "sky_visibility_mode": obs.sky_visibility_mode,

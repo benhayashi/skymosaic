@@ -2,7 +2,7 @@ import argparse
 import uvicorn
 
 
-def run_server(host: str = "0.0.0.0", port: int = 8000, reload: bool = False):
+def run_server(host: str = "0.0.0.0", port: int = 8080, reload: bool = False):
     print("==================================================================")
     print("🌌 SkyMosaic Multi-Camera AllSky System")
     print(f"📡 Web Dashboard & Live Sky Dome: http://localhost:{port}")

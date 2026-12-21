@@ -104,7 +104,7 @@ def detect_sky_obstacles(
         if aspect_ratio >= 2.5:
             label = "Vertical Pole / Mast"
         elif aspect_ratio <= 0.4 and by + bh >= int(h * 0.85):
-            label = "Ground / Horizon Horizon"
+            label = "Ground / Horizon"
         else:
             label = "Tree / Foliage Obstacle"
 

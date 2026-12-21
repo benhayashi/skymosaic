@@ -95,6 +95,26 @@ class CalibrationStudio {
     };
   }
 
+  _escapeHtml(value) {
+    if (typeof window.escapeHtml === 'function') return window.escapeHtml(value);
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  getCaptureTimestampIso() {
+    const timeVal = document.getElementById('calib-time-input')?.value?.trim();
+    if (!timeVal) return null;
+    const normalized = timeVal.length === 16
+      ? `${timeVal}:00Z`
+      : (timeVal.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(timeVal) ? timeVal : `${timeVal}Z`);
+    const parsed = new Date(normalized);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+
   syncObstaclesToBrushCanvas() {
     if (!this.brushCanvas.width || !this.brushCanvas.height) return;
     const w = this.brushCanvas.width;
@@ -103,7 +123,7 @@ class CalibrationStudio {
     this.brushCtx.fillStyle = '#ef4444';
 
     for (const obs of this.obstacles) {
-      if (obs.points && obs.points.length >= 3) {
+      if (obs.id && obs.id.startsWith('brush_') && obs.points && obs.points.length >= 3) {
         this.brushCtx.beginPath();
         for (let i = 0; i < obs.points.length; i++) {
           const px = obs.points[i][0] * w;
@@ -192,8 +212,8 @@ class CalibrationStudio {
 
   async fetchStars() {
     try {
-      const timeVal = document.getElementById('calib-time-input')?.value;
-      const isoParam = timeVal ? `?timestamp_iso=${new Date(timeVal).toISOString()}` : '';
+      const iso = this.getCaptureTimestampIso();
+      const isoParam = iso ? `?timestamp_iso=${encodeURIComponent(iso)}` : '';
       const [starsRes, constRes] = await Promise.all([
         fetch(`/api/astrometry/stars${isoParam}`),
         fetch(`/api/astrometry/constellations${isoParam}`)
@@ -275,6 +295,10 @@ class CalibrationStudio {
       f = (imgW / 2) / (fovRad / 2);
     } else if (this.lensModel === 'fisheye_equisolid') {
       f = (imgW / 2) / (2 * Math.sin(fovRad / 4));
+    } else if (this.lensModel === 'fisheye_stereographic') {
+      f = (imgW / 2) / (2 * Math.tan(fovRad / 4));
+    } else if (this.lensModel === 'fisheye_orthographic') {
+      f = (imgW / 2) / Math.sin(fovRad / 2);
     } else {
       f = (imgW / 2) / Math.tan(fovRad / 2);
     }
@@ -308,6 +332,16 @@ class CalibrationStudio {
       py = cy + f * theta * Math.sin(phi);
     } else if (this.lensModel === 'fisheye_equisolid') {
       const rd = 2 * Math.sin(theta / 2);
+      px = cx + f * rd * Math.cos(phi);
+      py = cy + f * rd * Math.sin(phi);
+    } else if (this.lensModel === 'fisheye_stereographic') {
+      if (theta >= (170 * Math.PI / 180)) return null;
+      const rd = 2 * Math.tan(theta / 2);
+      px = cx + f * rd * Math.cos(phi);
+      py = cy + f * rd * Math.sin(phi);
+    } else if (this.lensModel === 'fisheye_orthographic') {
+      if (theta > Math.PI / 2) return null;
+      const rd = Math.sin(theta);
       px = cx + f * rd * Math.cos(phi);
       py = cy + f * rd * Math.sin(phi);
     } else {
@@ -639,11 +673,7 @@ class CalibrationStudio {
     if (!w || !h) return;
 
     try {
-      const imgData = this.brushCtx.getImageData(0, 0, w, h);
-      const data = imgData.data;
-
-      // Extract binary single-channel alpha/luminance buffer for simple contour tracing
-      // Scale down image to 400px width for fast polygon extraction
+      // Scale down image to 480px width for fast polygon extraction
       const scale = Math.min(1.0, 480.0 / w);
       const sw = Math.round(w * scale);
       const sh = Math.round(h * scale);
@@ -983,15 +1013,16 @@ class CalibrationStudio {
 
       row.innerHTML = `
         <span style="font-weight:500; color:var(--text-bright); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">
-          #${idx + 1} ${obs.label || 'Obstacle'} (${obs.points.length} pts)
+          #${idx + 1} ${this._escapeHtml(obs.label || 'Obstacle')} (${obs.points.length} pts)
         </span>
-        <button class="btn-icon" data-del-obs="${idx}" title="Delete obstacle" style="color:var(--accent-danger); cursor:pointer; background:none; border:none; padding:0 4px; font-size:1.1rem; line-height:1;">
+        <button type="button" class="btn-icon" data-del-obs="${idx}" title="Delete obstacle" style="color:var(--accent-danger); cursor:pointer; background:none; border:none; padding:0 4px; font-size:1.1rem; line-height:1;">
           &times;
         </button>
       `;
 
       row.querySelector('[data-del-obs]').addEventListener('click', () => {
         this.obstacles.splice(idx, 1);
+        this.syncObstaclesToBrushCanvas();
         this.renderObstacleList();
         this.render();
       });
@@ -1025,6 +1056,9 @@ class CalibrationStudio {
   }
 
   handleCanvasClick(e) {
+    if (this.maskToolMode === 'brush' || this.maskToolMode === 'eraser') {
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
     const scaleX = this.canvas.width / rect.width;
     const scaleY = this.canvas.height / rect.height;
@@ -1087,13 +1121,13 @@ class CalibrationStudio {
       let options = '';
       for (const s of this.stars) {
         const selected = s.id === m.star_id ? 'selected' : '';
-        options += `<option value="${s.id}" ${selected}>${s.name} (${s.mag}m)</option>`;
+        options += `<option value="${this._escapeHtml(s.id)}" ${selected}>${this._escapeHtml(s.name)} (${this._escapeHtml(s.mag)}m)</option>`;
       }
 
       row.innerHTML = `
         <span>#${idx + 1} (${m.pixel_x}, ${m.pixel_y})</span>
         <select data-idx="${idx}">${options}</select>
-        <button class="btn-icon" data-del="${idx}" style="color:var(--accent-danger);">&times;</button>
+        <button type="button" class="btn-icon" data-del="${idx}" style="color:var(--accent-danger);">&times;</button>
       `;
 
       row.querySelector('select').addEventListener('change', (e) => {
@@ -1122,6 +1156,7 @@ class CalibrationStudio {
       const payload = {
         camera_id: this.activeCamera.id,
         matches: this.starMatches,
+        timestamp_iso: this.getCaptureTimestampIso(),
         lens_model: this.lensModel,
         init_fov: this.fov,
         init_k1: this.k1,
@@ -1173,14 +1208,13 @@ class CalibrationStudio {
     }
 
     try {
-      const timeVal = document.getElementById('calib-time-input')?.value;
       const solveDistortion = document.getElementById('calib-solve-distortion')?.checked || false;
       const payload = {
         camera_id: this.activeCamera.id,
         apply_to_camera: true,
         force: true,
         solve_distortion: solveDistortion,
-        timestamp_iso: timeVal ? new Date(timeVal).toISOString() : null
+        timestamp_iso: this.getCaptureTimestampIso()
       };
 
       const res = await fetch('/api/calibration/auto_solve', {

@@ -196,7 +196,10 @@ class DVRManager:
         if not self.archive_dir or not self.archive_dir.exists():
             return None
 
-        files = sorted(self.archive_dir.glob("skymosaic_*.jpg"))
+        files = sorted(
+            list(self.archive_dir.glob("skymosaic_*.jpg"))
+            + list(self.archive_dir.glob("skyview_*.jpg"))
+        )
         if not files:
             return None
 

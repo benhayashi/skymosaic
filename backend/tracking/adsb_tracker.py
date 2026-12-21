@@ -243,6 +243,24 @@ class ADSBTracker:
         self._poll_lock = threading.Lock()
         self._client = httpx.Client(timeout=3.0, follow_redirects=True)
 
+    def update_config(self, adsb_cfg: ADSBConfig) -> None:
+        with self._poll_lock:
+            if (
+                adsb_cfg.url != self.config.url
+                or adsb_cfg.provider != self.config.provider
+                or adsb_cfg.use_simulation != self.config.use_simulation
+                or adsb_cfg.enabled != self.config.enabled
+            ):
+                self._resolved_url = None
+                self.last_poll_time = 0.0
+            self.config = adsb_cfg
+
+    def close(self) -> None:
+        try:
+            self._client.close()
+        except Exception:
+            pass
+
     def update_observer(self, obs_cfg: ObserverConfig) -> None:
         self.observer = obs_cfg
         self.sim_gen.obs_lat = obs_cfg.latitude

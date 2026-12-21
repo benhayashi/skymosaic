@@ -95,7 +95,7 @@
         ]
       ],
       "gain_scale": 1.0,
-      "flip_horizontal": true,
+      "flip_horizontal": false,
       "flip_vertical": false
     },
     {
@@ -159,13 +159,13 @@
     "enabled": true,
     "url": "http://localhost:8080/data/aircraft.json",
     "max_range_km": 250.0,
-    "use_simulation": true
+    "use_simulation": false
   },
   "satellites": {
     "enabled": true,
     "max_magnitude": 4.5,
     "update_interval_sec": 2.0,
-    "use_simulation": true
+    "use_simulation": false
   },
   "tracking": {
     "enabled": true,

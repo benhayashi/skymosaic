@@ -2,6 +2,7 @@ import datetime
 import json
 import logging
 import re
+import threading
 import time
 import urllib.request
 from typing import Any, Dict, Optional, Tuple
@@ -10,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 # In-memory cache: icao -> (timestamp, data)
 _METAR_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_METAR_CACHE_LOCK = threading.Lock()
 CACHE_TTL_SEC = 300.0  # 5 minutes cache
 
 
@@ -45,13 +47,16 @@ def fetch_metar(icao: str, timeout: float = 6.0) -> Optional[Dict[str, Any]]:
         return None
 
     code = icao.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{3,4}", code):
+        return None
     now = time.time()
 
     # Check cache
-    if code in _METAR_CACHE:
-        cached_time, cached_data = _METAR_CACHE[code]
-        if now - cached_time < CACHE_TTL_SEC:
-            return cached_data
+    with _METAR_CACHE_LOCK:
+        if code in _METAR_CACHE:
+            cached_time, cached_data = _METAR_CACHE[code]
+            if now - cached_time < CACHE_TTL_SEC:
+                return cached_data
 
     url = f"https://aviationweather.gov/api/data/metar?ids={code}&format=json"
     headers = {"User-Agent": "SkyMosaic/1.0 (AllSky Celestial Platform)"}
@@ -105,14 +110,16 @@ def fetch_metar(icao: str, timeout: float = 6.0) -> Optional[Dict[str, Any]]:
                 "fetched_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             }
 
-            _METAR_CACHE[code] = (now, parsed)
+            with _METAR_CACHE_LOCK:
+                _METAR_CACHE[code] = (now, parsed)
             return parsed
 
     except Exception as e:
         logger.warning(f"Failed to fetch METAR for {code}: {e}")
         # If cache has older entry, return it on network failure
-        if code in _METAR_CACHE:
-            return _METAR_CACHE[code][1]
+        with _METAR_CACHE_LOCK:
+            if code in _METAR_CACHE:
+                return _METAR_CACHE[code][1]
         return None
 
 

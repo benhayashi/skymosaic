@@ -1,9 +1,10 @@
+import cv2
 import datetime
 import math
 import numpy as np
 import pytest
 
-from backend.config import ADSBConfig, ObserverConfig, SatelliteConfig, SkyViewConfig, get_default_config
+from backend.config import ADSBConfig, ObserverConfig, OperatingMode, SatelliteConfig, SkyViewConfig, get_default_config
 from backend.tracking.adsb_tracker import ADSBTracker, aircraft_to_altaz, geodetic_to_ecef
 from backend.tracking.optical_tracker import OpticalTrackerEngine
 from backend.tracking.satellite_tracker import SatelliteTracker
@@ -63,3 +64,49 @@ def test_optical_tracker_engine_classification():
     # Should have identified celestial targets (stars/planets) and ADS-B aircraft
     categories = set(t["category"] for t in res["targets"])
     assert "celestial" in categories or "airplane" in categories
+
+
+def test_optical_tracker_unidentified_light_and_live_testing_mode(monkeypatch):
+    def _run_sequence(mode: OperatingMode):
+        cfg = get_default_config()
+        cfg.mode = mode
+        cfg.adsb.enabled = False
+        cfg.adsb.use_simulation = False
+        cfg.satellites.enabled = False
+        cfg.satellites.use_simulation = False
+        cfg.tracking.min_motion_pixels = 2.0
+        cfg.tracking.uap_auto_record = True
+        cfg.cameras = []
+        engine = OpticalTrackerEngine(cfg)
+
+        now_val = [1700000000.0]
+        monkeypatch.setattr("backend.tracking.optical_tracker.time.time", lambda: now_val[0])
+
+        res = None
+        for i in range(7):
+            frame = np.zeros((400, 400, 3), dtype=np.uint8)
+            cv2.circle(frame, (150 + i * 8, 150), 3, (255, 255, 255), -1)
+            res = engine.process_stitched_frame(frame)
+            now_val[0] += 0.5
+        return res
+
+    feed_res = _run_sequence(OperatingMode.FEED)
+    assert "sun" in feed_res
+    assert feed_res["unidentified_count"] == 1
+    assert any(t["category"] == "unidentified" for t in feed_res["targets"])
+
+    testing_res = _run_sequence(OperatingMode.LIVE_TESTING)
+    assert "sun" in testing_res
+    assert testing_res["unidentified_count"] == 0
+    assert any(t["category"] == "unidentified" for t in testing_res["targets"])
+
+
+def test_adsb_update_config_clears_resolved_url():
+    obs = ObserverConfig()
+    tracker = ADSBTracker(ADSBConfig(url="http://192.168.1.10:8081"), obs)
+    tracker._resolved_url = "http://192.168.1.10:8081/data/aircraft.pb"
+    tracker.last_poll_time = 12345.0
+
+    tracker.update_config(ADSBConfig(url="http://192.168.1.20:8081"))
+    assert tracker._resolved_url is None
+    assert tracker.last_poll_time == 0.0

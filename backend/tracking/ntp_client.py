@@ -1,6 +1,7 @@
 import datetime
 import socket
 import struct
+import threading
 import time
 from typing import Dict, Optional
 from zoneinfo import ZoneInfo
@@ -28,24 +29,27 @@ class NTPClient:
         self.last_sync_time: float = 0.0
         self.is_synced: bool = False
         self.sync_error: Optional[str] = None
+        self._sync_lock = threading.Lock()
+        self._syncing: bool = False
+        self._last_sync_attempt: float = 0.0
 
     def sync(self, server: Optional[str] = None) -> bool:
         """
         Performs an SNTP query (RFC 4330) and updates the local clock offset.
         """
+        self._last_sync_attempt = time.time()
         servers = [server] if server else [self.server] + [s for s in self.DEFAULT_SERVERS if s != self.server]
 
         for srv in servers:
             try:
-                client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                client.settimeout(self.timeout)
-                # NTP request packet: LI=0, VN=3, Mode=3 (client) -> 0x1b, padded with 47 zero bytes
-                msg = b"\x1b" + 47 * b"\0"
-                t0 = time.time()
-                client.sendto(msg, (srv, 123))
-                data, _ = client.recvfrom(1024)
-                t3 = time.time()
-                client.close()
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                    client.settimeout(self.timeout)
+                    # NTP request packet: LI=0, VN=3, Mode=3 (client) -> 0x1b, padded with 47 zero bytes
+                    msg = b"\x1b" + 47 * b"\0"
+                    t0 = time.time()
+                    client.sendto(msg, (srv, 123))
+                    data, _ = client.recvfrom(1024)
+                    t3 = time.time()
 
                 if len(data) >= 48:
                     # Unpack 12 unsigned 32-bit ints; transmit timestamp is index 10 (seconds) and 11 (fraction)
@@ -70,15 +74,26 @@ class NTPClient:
         self.is_synced = False
         return False
 
+    def _background_resync(self) -> None:
+        try:
+            self.sync()
+        except Exception:
+            pass
+        finally:
+            with self._sync_lock:
+                self._syncing = False
+
     def get_time(self) -> float:
         """Returns current unix timestamp adjusted by NTP offset if synchronized."""
-        # Auto-resync every 10 minutes if previously synced
-        if self.is_synced and (time.time() - self.last_sync_time > 600):
-            try:
-                self.sync()
-            except Exception:
-                pass
-        return time.time() + self.offset
+        # Trigger non-blocking background resync every 10 minutes if previously synced
+        now = time.time()
+        if self.is_synced and (now - self.last_sync_time > 600) and (now - self._last_sync_attempt > 60):
+            with self._sync_lock:
+                if not self._syncing:
+                    self._syncing = True
+                    self._last_sync_attempt = now
+                    threading.Thread(target=self._background_resync, name="NTPResync", daemon=True).start()
+        return now + self.offset
 
     def get_datetime(self, tz_str: str = "UTC") -> datetime.datetime:
         """Returns timezone-aware datetime using NTP-synchronized timestamp."""

@@ -85,8 +85,10 @@ class SkyViewer {
     if (info) {
       if (info.sun && info.sun.altitude_deg != null) {
         this.sunAltitude = info.sun.altitude_deg;
+      } else if (info.sun_altitude != null) {
+        this.sunAltitude = info.sun_altitude;
       }
-      if (info.metar) {
+      if ('metar' in info) {
         this.metarData = info.metar;
       }
       if (info.weather) {
@@ -517,6 +519,14 @@ class SkyViewer {
 
   start() {
     this.isRunning = true;
+    if (!this._visibilityListenerBound) {
+      this._visibilityListenerBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && this.isRunning && this.isLive) {
+          this.fetchFrame();
+        }
+      });
+    }
     this.fetchFrame();
     this.fetchAstrometryData();
     this.pollDvrTimeline();
@@ -537,16 +547,18 @@ class SkyViewer {
   // --- DVR & Time-Shift Functions ---
 
   async pollDvrTimeline() {
-    try {
-      const res = await fetch('/api/sky/dvr/timeline');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.buffer_duration_sec > 0) {
-          this.bufferDurationSec = Math.max(60, data.buffer_duration_sec);
-          this.updateDvrTimelineUI(data);
+    if (!document.hidden) {
+      try {
+        const res = await fetch('/api/sky/dvr/timeline');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.buffer_duration_sec > 0) {
+            this.bufferDurationSec = Math.max(60, data.buffer_duration_sec);
+            this.updateDvrTimelineUI(data);
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     if (this.isRunning) {
       this.dvrTimelineTimer = setTimeout(() => this.pollDvrTimeline(), 5000);
@@ -681,21 +693,23 @@ class SkyViewer {
   fetchFrame() {
     if (!this.isRunning) return;
 
-    if (this.isLive) {
-      // Live stream mode
-      const overlayParam = this.showAnnotations ? 'true' : 'false';
-      const tsParam = this.showTimestamp ? 'true' : 'false';
-      this.img.src = `/api/sky/live.jpg?overlay=${overlayParam}&timestamp=${tsParam}&time_format=${this.timeFormat}&t=${Date.now()}`;
-    } else if (this.isPlaying) {
-      // Historical playback advancing forward
-      const advanceSec = (this.pollInterval / 1000.0) * this.playbackRate;
-      this.dvrOffsetSec += advanceSec;
+    if (!document.hidden) {
+      if (this.isLive) {
+        // Live stream mode
+        const overlayParam = this.showAnnotations ? 'true' : 'false';
+        const tsParam = this.showTimestamp ? 'true' : 'false';
+        this.img.src = `/api/sky/live.jpg?overlay=${overlayParam}&timestamp=${tsParam}&time_format=${this.timeFormat}&t=${Date.now()}`;
+      } else if (this.isPlaying) {
+        // Historical playback advancing forward
+        const advanceSec = (this.pollInterval / 1000.0) * this.playbackRate;
+        this.dvrOffsetSec += advanceSec;
 
-      if (this.dvrOffsetSec >= 0) {
-        this.jumpToLive();
-        return;
+        if (this.dvrOffsetSec >= 0) {
+          this.jumpToLive();
+          return;
+        }
+        this.seekToOffset(this.dvrOffsetSec, true);
       }
-      this.seekToOffset(this.dvrOffsetSec, true);
     }
 
     if (this.timer) clearTimeout(this.timer);
@@ -805,12 +819,14 @@ class SkyViewer {
           }
         }
 
-        if (target.telemetry && (target.telemetry.range_miles != null || target.telemetry.range_km != null)) {
+        const rangeMi = target.range_miles ?? target.telemetry?.range_miles;
+        const rangeKm = target.range_km ?? target.telemetry?.range_km;
+        if (rangeMi != null || rangeKm != null) {
           if (this.unitSystem === 'us') {
-            const mi = target.telemetry.range_miles != null ? target.telemetry.range_miles.toFixed(1) : (target.telemetry.range_km * 0.621371).toFixed(1);
+            const mi = rangeMi != null ? rangeMi.toFixed(1) : (rangeKm * 0.621371).toFixed(1);
             distText = `${mi}mi`;
           } else {
-            const km = target.telemetry.range_km != null ? target.telemetry.range_km.toFixed(1) : (target.telemetry.range_miles * 1.60934).toFixed(1);
+            const km = rangeKm != null ? rangeKm.toFixed(1) : (rangeMi * 1.60934).toFixed(1);
             distText = `${km}km`;
           }
         }

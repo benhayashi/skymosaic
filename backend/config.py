@@ -1,11 +1,12 @@
 import json
 import os
+import tempfile
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.0.7"
 
 
 class LensModelType(str, Enum):
@@ -281,5 +282,26 @@ def load_config(config_path: str = "data/config.json") -> SkyViewConfig:
 def save_config(cfg: SkyViewConfig, config_path: str = "data/config.json") -> None:
     p = Path(config_path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        f.write(cfg.model_dump_json(indent=2))
+    payload = cfg.model_dump_json(indent=2)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            dir=p.parent,
+            prefix=f".{p.name}.",
+            suffix=".tmp",
+            delete=False,
+            encoding="utf-8",
+        ) as f:
+            tmp_path = f.name
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, p)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise

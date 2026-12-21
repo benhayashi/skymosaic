@@ -28,6 +28,6 @@ else
     python3 -m venv .venv
     source .venv/bin/activate
     pip install --upgrade pip
-    pip install fastapi "uvicorn[standard]" opencv-python-headless numpy scipy pydantic pytz httpx "imageio[ffmpeg]"
+    pip install -e .
     python main.py --host "$HOST" --port "$PORT" "$@"
 fi

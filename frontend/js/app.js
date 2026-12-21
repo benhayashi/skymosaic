@@ -6,6 +6,16 @@ let skyViewer = null;
 let calibrationStudio = null;
 let currentUnitSystem = localStorage.getItem('skyview_unit_system') || 'metric'; // 'metric' or 'us'
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+window.escapeHtml = escapeHtml;
+
 document.addEventListener('DOMContentLoaded', async () => {
   initNightMode();
   initTabs();
@@ -226,6 +236,9 @@ async function loadCameras() {
     if (!res.ok) return;
 
     camerasList = await res.json();
+    if (appConfig) {
+      appConfig.cameras = camerasList.map(c => c.config);
+    }
     document.getElementById('camera-count-badge').textContent = camerasList.length;
 
     renderCamerasList();
@@ -263,8 +276,8 @@ function renderMiniCameraList() {
     const row = document.createElement('div');
     row.className = 'mini-cam-row';
     row.innerHTML = `
-      <span>${cam.name}</span>
-      <span style="color:var(--text-dim);font-family:var(--font-mono);">${cam.extrinsics.azimuth_deg}° Az / ${cam.extrinsics.altitude_deg}° Alt</span>
+      <span>${escapeHtml(cam.name)}</span>
+      <span style="color:var(--text-dim);font-family:var(--font-mono);">${escapeHtml(cam.extrinsics.azimuth_deg)}° Az / ${escapeHtml(cam.extrinsics.altitude_deg)}° Alt</span>
     `;
     container.appendChild(row);
   });
@@ -279,27 +292,36 @@ function renderCamerasList() {
     const cam = item.config;
     const card = document.createElement('div');
     card.className = 'camera-card';
+    const safeId = escapeHtml(cam.id);
+    const safeName = escapeHtml(cam.name);
+    const safeType = escapeHtml(cam.source_type);
+    const safeLens = escapeHtml(cam.intrinsics.lens_model);
     card.innerHTML = `
-      <img src="/api/cameras/${cam.id}/frame?t=${Date.now()}" class="camera-preview-thumb" alt="${cam.name}">
+      <img src="/api/cameras/${encodeURIComponent(cam.id)}/frame?t=${Date.now()}" class="camera-preview-thumb" alt="${safeName}">
       <div class="camera-card-body">
         <div class="camera-card-title">
-          <span>${cam.name}</span>
+          <span>${safeName}</span>
           <span class="status-indicator online"></span>
         </div>
         <div class="camera-meta">
-          <div>ID: ${cam.id} | Type: ${cam.source_type}</div>
-          <div>Pointing: ${cam.extrinsics.azimuth_deg}° Az, ${cam.extrinsics.altitude_deg}° Alt, ${cam.extrinsics.roll_deg}° Roll</div>
-          <div>Lens: ${cam.intrinsics.lens_model} (${cam.intrinsics.fov_deg}° FOV)</div>
+          <div>ID: ${safeId} | Type: ${safeType}</div>
+          <div>Pointing: ${escapeHtml(cam.extrinsics.azimuth_deg)}° Az, ${escapeHtml(cam.extrinsics.altitude_deg)}° Alt, ${escapeHtml(cam.extrinsics.roll_deg)}° Roll</div>
+          <div>Lens: ${safeLens} (${escapeHtml(cam.intrinsics.fov_deg)}° FOV)</div>
         </div>
         <div class="camera-actions" style="flex-wrap: wrap;">
-          <button class="btn btn-primary btn-sm" style="background:linear-gradient(135deg, #2563eb, #7c3aed);" onclick="quickAutoCalibrateCamera('${cam.id}')">✨ Auto-Solve</button>
-          <button class="btn btn-secondary btn-sm" onclick="openCalibrationFor('${cam.id}')">Calibrate</button>
-          <button class="btn btn-outline btn-sm ${cam.flip_horizontal ? 'active' : ''}" style="${cam.flip_horizontal ? 'background:rgba(6,182,212,0.22);border-color:var(--accent-cyan);color:var(--accent-cyan);font-weight:600;' : ''}" title="Mirror camera projection on sky dome horizontally (left-to-right)" onclick="toggleCameraFlip('${cam.id}', 'horizontal', this)">↔️ ${cam.flip_horizontal ? 'Flip H: ON' : 'Flip H'}</button>
-          <button class="btn btn-outline btn-sm ${cam.flip_vertical ? 'active' : ''}" style="${cam.flip_vertical ? 'background:rgba(6,182,212,0.22);border-color:var(--accent-cyan);color:var(--accent-cyan);font-weight:600;' : ''}" title="Invert camera projection on sky dome vertically (upside-down)" onclick="toggleCameraFlip('${cam.id}', 'vertical', this)">↕️ ${cam.flip_vertical ? 'Flip V: ON' : 'Flip V'}</button>
-          <button class="btn btn-outline btn-sm" style="color:var(--accent-danger);" onclick="deleteCameraFeed('${cam.id}')">Delete</button>
+          <button type="button" class="btn btn-primary btn-sm" data-action="auto-solve" style="background:linear-gradient(135deg, #2563eb, #7c3aed);">✨ Auto-Solve</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="calibrate">Calibrate</button>
+          <button type="button" class="btn btn-outline btn-sm ${cam.flip_horizontal ? 'active' : ''}" data-action="flip-h" style="${cam.flip_horizontal ? 'background:rgba(6,182,212,0.22);border-color:var(--accent-cyan);color:var(--accent-cyan);font-weight:600;' : ''}" title="Mirror camera projection on sky dome horizontally (left-to-right)">↔️ ${cam.flip_horizontal ? 'Flip H: ON' : 'Flip H'}</button>
+          <button type="button" class="btn btn-outline btn-sm ${cam.flip_vertical ? 'active' : ''}" data-action="flip-v" style="${cam.flip_vertical ? 'background:rgba(6,182,212,0.22);border-color:var(--accent-cyan);color:var(--accent-cyan);font-weight:600;' : ''}" title="Invert camera projection on sky dome vertically (upside-down)">↕️ ${cam.flip_vertical ? 'Flip V: ON' : 'Flip V'}</button>
+          <button type="button" class="btn btn-outline btn-sm" data-action="delete" style="color:var(--accent-danger);">Delete</button>
         </div>
       </div>
     `;
+    card.querySelector('[data-action="auto-solve"]')?.addEventListener('click', () => window.quickAutoCalibrateCamera(cam.id));
+    card.querySelector('[data-action="calibrate"]')?.addEventListener('click', () => window.openCalibrationFor(cam.id));
+    card.querySelector('[data-action="flip-h"]')?.addEventListener('click', (e) => window.toggleCameraFlip(cam.id, 'horizontal', e.currentTarget));
+    card.querySelector('[data-action="flip-v"]')?.addEventListener('click', (e) => window.toggleCameraFlip(cam.id, 'vertical', e.currentTarget));
+    card.querySelector('[data-action="delete"]')?.addEventListener('click', () => window.deleteCameraFeed(cam.id));
     container.appendChild(card);
   });
 }
@@ -319,7 +341,8 @@ window.toggleCameraFlip = async function(cameraId, axis, btnElement) {
       const data = await res.json();
       const stateH = data.flip_horizontal ? 'ON' : 'OFF';
       const stateV = data.flip_vertical ? 'ON' : 'OFF';
-      showToast(`Camera flipped! H-Flip: ${stateH}, V-Flip: ${stateV}`, 'success');
+      const camName = data.camera?.name || cameraId;
+      showToast(`${camName} flipped! H-Flip: ${stateH}, V-Flip: ${stateV}`, 'success');
       await loadCameras();
       skyViewer?.fetchFrame();
     } else {
@@ -421,6 +444,11 @@ function initCalibrationEvents() {
       showToast('Failed to save snapshot', 'error');
     }
   });
+
+  const calibTimeInput = document.getElementById('calib-time-input');
+  if (calibTimeInput && !calibTimeInput.value) {
+    calibTimeInput.value = new Date().toISOString().slice(0, 16);
+  }
 
   document.getElementById('btn-calib-time-now')?.addEventListener('click', () => {
     const now = new Date();
@@ -686,7 +714,7 @@ function initActionButtons() {
       const res = await fetch('/api/pipeline/generate_timelapse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps: 25 })
+        body: JSON.stringify({ fps: appConfig?.pipeline?.timelapse_fps || 25 })
       });
       if (res.ok) {
         showToast('Timelapse generated successfully! Check Archive tab.', 'success');
@@ -724,7 +752,7 @@ function initActionButtons() {
       const res = await fetch('/api/pipeline/generate_startrails', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ threshold: 0.05 })
+        body: JSON.stringify({ threshold: appConfig?.pipeline?.startrails_threshold ?? 0.05 })
       });
       if (res.ok) {
         showToast('Startrails image created! Check Archive tab.', 'success');
@@ -798,10 +826,7 @@ function initActionButtons() {
   });
 
   document.getElementById('btn-quick-flip-feed')?.addEventListener('click', async () => {
-    // Find active camera to flip (prefer southeast camera or first active camera)
-    const targetCam = camerasList.find(c => c.config.id === 'cam_southeast') ||
-                     camerasList.find(c => c.config.enabled) ||
-                     camerasList[0];
+    const targetCam = camerasList.find(c => c.config.enabled) || camerasList[0];
     if (targetCam) {
       const btn = document.getElementById('btn-quick-flip-feed');
       await window.toggleCameraFlip(targetCam.config.id, 'horizontal', btn);
@@ -941,6 +966,9 @@ function initModeSwitcher() {
   const badge = document.getElementById('live-mode-badge');
 
   const setModeUI = (mode) => {
+    if (appConfig) {
+      appConfig.mode = mode;
+    }
     btnFeed?.classList.remove('active');
     btnTimelapse?.classList.remove('active');
     btnTesting?.classList.remove('active');
@@ -1037,43 +1065,63 @@ function initModeSwitcher() {
 
 // Optical Tracking & Radar Poller
 function startTrackingPoller() {
+  let pollTimer = null;
+
+  const scheduleNext = () => {
+    if (pollTimer) clearTimeout(pollTimer);
+    pollTimer = setTimeout(pollTargets, 1000);
+  };
+
   const pollTargets = async () => {
-    try {
-      const [targetsRes, weatherRes] = await Promise.all([
-        fetch('/api/tracking/targets'),
-        fetch('/api/weather/sky_conditions')
-      ]);
+    if (!document.hidden) {
+      try {
+        const targetsRes = await fetch('/api/tracking/targets');
+        if (targetsRes.ok) {
+          const data = await targetsRes.json();
+          skyViewer.targets = data.targets || [];
+          if (data.canvas_width && data.canvas_height) {
+            skyViewer.targetCanvasW = data.canvas_width;
+            skyViewer.targetCanvasH = data.canvas_height;
+          }
+          skyViewer.render();
+          updateTargetsList(data.targets || []);
+          updateFeedHealth(data);
 
-      if (targetsRes.ok) {
-        const data = await targetsRes.json();
-        skyViewer.targets = data.targets || [];
-        if (data.canvas_width && data.canvas_height) {
-          skyViewer.targetCanvasW = data.canvas_width;
-          skyViewer.targetCanvasH = data.canvas_height;
+          let weatherData = data.weather;
+          let sunData = data.sun;
+          let metarData = data.metar;
+          let visMode = data.sky_visibility_mode;
+
+          if (!sunData) {
+            const weatherRes = await fetch('/api/weather/sky_conditions');
+            if (weatherRes.ok) {
+              const w = await weatherRes.json();
+              weatherData = w.weather;
+              sunData = w.sun;
+              metarData = w.metar;
+              visMode = w.sky_visibility_mode;
+            }
+          }
+
+          if (weatherData && sunData) {
+            updateWeatherBanner(weatherData, sunData);
+          }
+          skyViewer.setWeatherConditions({
+            sun: sunData,
+            metar: metarData,
+            weather: weatherData,
+            sky_visibility_mode: visMode
+          });
+          updateMetarStatusCard(metarData);
         }
-        skyViewer.render();
-        updateTargetsList(data.targets || []);
-        updateFeedHealth(data);
+      } catch (e) {
+        // Quiet fail during network reloads
       }
-
-      if (weatherRes.ok) {
-        const data = await weatherRes.json();
-        updateWeatherBanner(data.weather, data.sun);
-        skyViewer.setWeatherConditions({
-          sun_altitude: data.sun?.altitude_deg,
-          metar: data.metar,
-          weather: data.weather,
-          sky_visibility_mode: data.sky_visibility_mode
-        });
-        updateMetarStatusCard(data.metar);
-      }
-    } catch (e) {
-      // Quiet fail during network reloads
     }
+    scheduleNext();
   };
 
   pollTargets();
-  setInterval(pollTargets, 1000);
 }
 
 function updateFeedHealth(data) {
@@ -1091,9 +1139,9 @@ function updateFeedHealth(data) {
   const colors = { ok: '#22c55e', simulated: '#38bdf8', pending: '#facc15', stale: '#f59e0b', error: '#ef4444', disabled: '#64748b' };
   const adsbState = a.state || 'n/a';
   const satText = s.simulation ? 'simulated' : (s.tle_count ? `${s.tle_count} TLEs${s.tle_age_hours != null ? ` (${s.tle_age_hours}h old)` : ''}` : (s.refreshing ? 'loading TLEs…' : 'no TLE data'));
-  const tip = a.last_error ? ` title="${String(a.last_error).replace(/"/g, '&quot;')}"` : '';
-  el.innerHTML = `<span${tip}>ADS-B: <b style="color:${colors[adsbState] || '#94a3b8'}">${adsbState}</b>${a.provider ? ` · ${a.provider}` : ''}</span>` +
-    `<span>Satellites: <b>${satText}</b></span>` +
+  const tip = a.last_error ? ` title="${escapeHtml(a.last_error)}"` : '';
+  el.innerHTML = `<span${tip}>ADS-B: <b style="color:${colors[adsbState] || '#94a3b8'}">${escapeHtml(adsbState)}</b>${a.provider ? ` · ${escapeHtml(a.provider)}` : ''}</span>` +
+    `<span>Satellites: <b>${escapeHtml(satText)}</b></span>` +
     (data.global_motion ? '<span style="color:#f59e0b">Global motion ignored</span>' : '');
 }
 
@@ -1130,10 +1178,12 @@ function updateTargetsList(targets) {
     if (t.speed_kts) {
       extraInfo += ` | ${formatSpeed(t.speed_kts)}`;
     }
-    if (t.telemetry && (t.telemetry.range_miles != null || t.telemetry.range_km != null)) {
-      const rangeDist = (currentUnitSystem === 'us' && t.telemetry.range_miles != null)
-        ? `${t.telemetry.range_miles.toFixed(1)} mi`
-        : formatRange(t.telemetry.range_km != null ? t.telemetry.range_km : (t.telemetry.range_miles * 1.60934));
+    const rangeMi = t.range_miles ?? t.telemetry?.range_miles;
+    const rangeKm = t.range_km ?? t.telemetry?.range_km;
+    if (rangeMi != null || rangeKm != null) {
+      const rangeDist = (currentUnitSystem === 'us' && rangeMi != null)
+        ? `${rangeMi.toFixed(1)} mi`
+        : formatRange(rangeKm != null ? rangeKm : (rangeMi * 1.60934));
       extraInfo += ` | Dist: ${rangeDist}`;
     }
     if (t.speed_deg_s > 0) {
@@ -1143,10 +1193,11 @@ function updateTargetsList(targets) {
     // Visual Range Status Badge
     let visibilityBadge = '';
     if (t.visibility_status) {
-      if (t.visible === false || t.visibility_status === 'obscured') {
-        const reason = t.visibility_reason ? ` title="${t.visibility_reason}"` : '';
+      const visStatus = String(t.visibility_status);
+      if (t.visible === false || visStatus.startsWith('obscured')) {
+        const reason = t.visibility_reason ? ` title="${escapeHtml(t.visibility_reason)}"` : '';
         visibilityBadge = `<span class="badge-pill" style="background:rgba(239,68,68,0.15);color:#f87171;border:1px solid rgba(239,68,68,0.3);font-size:0.65rem;"${reason}>☁ Obscured</span>`;
-      } else if (t.visibility_status === 'visible') {
+      } else if (visStatus === 'visible' || visStatus === 'visual_range') {
         visibilityBadge = `<span class="badge-pill" style="background:rgba(34,197,94,0.15);color:#4ade80;border:1px solid rgba(34,197,94,0.3);font-size:0.65rem;">🟢 In Visual Range</span>`;
       }
     }
@@ -1154,12 +1205,12 @@ function updateTargetsList(targets) {
     row.innerHTML = `
       <div style="flex:1;">
         <div style="display:flex;align-items:center;gap:6px;font-weight:600;">
-          <span>${icon} ${t.label}</span>
+          <span>${icon} ${escapeHtml(t.label)}</span>
           ${visibilityBadge}
         </div>
-        <div class="target-meta-sub">${extraInfo}</div>
+        <div class="target-meta-sub">${escapeHtml(extraInfo)}</div>
       </div>
-      <span class="badge-pill" style="background:${t.color};color:#000;">${t.category.toUpperCase()}</span>
+      <span class="badge-pill" style="background:${escapeHtml(t.color)};color:#000;">${escapeHtml(String(t.category || '').toUpperCase())}</span>
     `;
     container.appendChild(row);
   });
@@ -1207,22 +1258,24 @@ async function loadGallery() {
         items.forEach(item => {
           const card = document.createElement('div');
           card.className = 'gallery-card';
+          const safeUrl = escapeHtml(item.url);
+          const safeName = escapeHtml(item.name);
           if (isVideo) {
             card.innerHTML = `
-              <video src="${item.url}" controls class="gallery-thumb"></video>
+              <video src="${safeUrl}" controls class="gallery-thumb"></video>
               <div class="gallery-card-body">
-                <div class="gallery-filename">${item.name}</div>
-                <a href="${item.url}" download class="badge-link">Download MP4</a>
+                <div class="gallery-filename">${safeName}</div>
+                <a href="${safeUrl}" download class="badge-link">Download MP4</a>
               </div>
             `;
           } else {
             card.innerHTML = `
-              <a href="${item.url}" target="_blank">
-                <img src="${item.url}" class="gallery-thumb" alt="${item.name}" loading="lazy">
+              <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">
+                <img src="${safeUrl}" class="gallery-thumb" alt="${safeName}" loading="lazy">
               </a>
               <div class="gallery-card-body">
-                <div class="gallery-filename">${item.name}</div>
-                <a href="${item.url}" download class="badge-link">Download Image</a>
+                <div class="gallery-filename">${safeName}</div>
+                <a href="${safeUrl}" download class="badge-link">Download Image</a>
               </div>
             `;
           }
@@ -1252,10 +1305,10 @@ async function loadGallery() {
             row.className = 'uap-event-card';
             row.innerHTML = `
               <div>
-                <div class="uap-event-title">⚠ UNIDENTIFIED AERIAL TARGET #${ev.track_id}</div>
+                <div class="uap-event-title">⚠ UNIDENTIFIED AERIAL TARGET #${escapeHtml(ev.track_id)}</div>
                 <div class="uap-event-meta">
-                  Timestamp: ${ev.timestamp} | Point: (${ev.pixel_x}, ${ev.pixel_y})<br>
-                  Pointing: ${ev.altitude_deg}° Alt, ${ev.azimuth_deg}° Az | Angular Speed: ${ev.angular_speed_deg_s}°/sec
+                  Timestamp: ${escapeHtml(ev.timestamp)} | Point: (${escapeHtml(ev.pixel_x)}, ${escapeHtml(ev.pixel_y)})<br>
+                  Pointing: ${escapeHtml(ev.altitude_deg)}° Alt, ${escapeHtml(ev.azimuth_deg)}° Az | Angular Speed: ${escapeHtml(ev.angular_speed_deg_s)}°/sec
                 </div>
               </div>
               <span class="badge-pill" style="background:var(--accent-danger);color:#fff;">UNIDENTIFIED</span>
@@ -1424,8 +1477,8 @@ async function fetchAutoCalibStatus() {
       }
 
       if (details) {
-        let msg = `Status: <strong>${data.status}</strong> | Last Check: ${data.last_run ? new Date(data.last_run).toLocaleString() : 'Never'}`;
-        if (data.message) msg += `<br><span style="color:var(--text-secondary);">${data.message}</span>`;
+        let msg = `Status: <strong>${escapeHtml(data.status)}</strong> | Last Check: ${escapeHtml(data.last_run ? new Date(data.last_run).toLocaleString() : 'Never')}`;
+        if (data.message) msg += `<br><span style="color:var(--text-secondary);">${escapeHtml(data.message)}</span>`;
         details.innerHTML = msg;
       }
     }
@@ -1449,7 +1502,7 @@ async function fetchNTPStatus() {
         badge.style.color = 'var(--accent-success)';
         badge.style.borderColor = 'var(--accent-success)';
         if (details) {
-          details.innerHTML = `Active NTP Server: <code>${data.server}</code> | Clock Offset: <strong>${data.offset_ms} ms</strong> | Zulu: ${data.zulu_time} | Local: ${data.local_time}`;
+          details.innerHTML = `Active NTP Server: <code>${escapeHtml(data.server)}</code> | Clock Offset: <strong>${escapeHtml(data.offset_ms)} ms</strong> | Zulu: ${escapeHtml(data.zulu_time)} | Local: ${escapeHtml(data.local_time)}`;
         }
       } else {
         badge.textContent = data.error ? 'NTP Error / Unsynced' : 'NTP Not Synchronized';
@@ -1589,6 +1642,15 @@ function initSettingsEvents() {
   document.getElementById('btn-save-all-settings')?.addEventListener('click', async () => {
     if (!appConfig) return;
 
+    // Merge form edits onto the latest server config so background auto-calibration,
+    // camera changes/flips, and operating mode switches are not overwritten.
+    try {
+      const freshRes = await fetch('/api/config');
+      if (freshRes.ok) {
+        appConfig = await freshRes.json();
+      }
+    } catch (_) {}
+
     // Save startup operating mode & auto-record setting
     const startupSelect = document.getElementById('set-startup-mode');
     if (startupSelect) {
@@ -1681,6 +1743,13 @@ function initSettingsEvents() {
         fetchNTPStatus();
         fetchAutoCalibStatus();
         fetchAIVisionStatus();
+      } else {
+        let msg = `Failed to save settings (HTTP ${res.status})`;
+        try {
+          const err = await res.json();
+          if (typeof err.detail === 'string') msg = err.detail;
+        } catch (_) {}
+        showToast(msg, 'error');
       }
     } catch (e) {
       showToast('Failed to save settings', 'error');
@@ -1759,10 +1828,10 @@ function initSettingsEvents() {
       const data = await res.json();
       if (data.reachable) {
         showToast(`Connected to ADS-B receiver! ${data.aircraft_count} active flights.`, 'success');
-        if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-success);">Connected to ${data.url_tested} (${data.aircraft_count} aircraft tracked). Version: ${data.version}</span>`;
+        if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-success);">Connected to ${escapeHtml(data.url_tested)} (${escapeHtml(data.aircraft_count)} aircraft tracked). Version: ${escapeHtml(data.version)}</span>`;
       } else {
         showToast(`ADS-B error: ${data.error || 'Receiver unreachable'}`, 'error');
-        if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-danger);">Failed to reach ${data.url_tested}: ${data.error}</span>`;
+        if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-danger);">Failed to reach ${escapeHtml(data.url_tested)}: ${escapeHtml(data.error)}</span>`;
       }
       fetchADSBStatus();
     } catch (e) {
@@ -1803,7 +1872,7 @@ function initSettingsEvents() {
           if (data.models && data.models.length > 0) {
             extra = ` Available models: ${data.models.slice(0, 5).join(', ')}`;
           }
-          resultEl.innerHTML = `<span style="color:var(--accent-success);">${data.message || 'Connected successfully.'}${extra}</span>`;
+          resultEl.innerHTML = `<span style="color:var(--accent-success);">${escapeHtml(data.message || 'Connected successfully.')}${escapeHtml(extra)}</span>`;
         }
       } else {
         showToast(`AI Server error: ${data.error || 'Server unreachable'}`, 'error');
@@ -1813,12 +1882,12 @@ function initSettingsEvents() {
           badge.style.borderColor = 'var(--accent-danger)';
         }
         if (resultEl) {
-          resultEl.innerHTML = `<span style="color:var(--accent-danger);">${data.error || 'Failed to connect'}</span>`;
+          resultEl.innerHTML = `<span style="color:var(--accent-danger);">${escapeHtml(data.error || 'Failed to connect')}</span>`;
         }
       }
     } catch (e) {
       showToast(`Network error testing AI connection: ${e.message}`, 'error');
-      if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-danger);">${e.message}</span>`;
+      if (resultEl) resultEl.innerHTML = `<span style="color:var(--accent-danger);">${escapeHtml(e.message)}</span>`;
     }
   });
 }
@@ -1841,7 +1910,7 @@ async function fetchAIVisionStatus() {
         badge.style.color = 'var(--accent-success)';
         badge.style.borderColor = 'var(--accent-success)';
         if (resultEl && !resultEl.textContent) {
-          resultEl.innerHTML = `<span style="color:var(--text-secondary);">${data.message || 'Ready'}</span>`;
+          resultEl.innerHTML = `<span style="color:var(--text-secondary);">${escapeHtml(data.message || 'Ready')}</span>`;
         }
       } else {
         badge.textContent = 'Server Offline';
@@ -1869,6 +1938,17 @@ function initModalEvents() {
   });
   document.getElementById('btn-close-modal')?.addEventListener('click', () => dialog?.close());
   document.getElementById('btn-cancel-modal')?.addEventListener('click', () => dialog?.close());
+  // Light-dismiss fallback for browsers without closedby="any" support
+  dialog?.addEventListener('click', (e) => {
+    if (e.target === dialog) {
+      const rect = dialog.getBoundingClientRect();
+      const clickedOutside = (
+        e.clientX < rect.left || e.clientX > rect.right ||
+        e.clientY < rect.top || e.clientY > rect.bottom
+      );
+      if (clickedOutside) dialog.close();
+    }
+  });
 
   document.getElementById('form-add-camera')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2173,7 +2253,7 @@ function initGeolocationControls() {
         const data = await res.json();
         const lat = parseFloat(data.latitude || data.lat);
         const lon = parseFloat(data.longitude || data.lon);
-        const tz = data.timezone || (data.timezone ? data.timezone.id : null);
+        const tz = typeof data.timezone === 'string' ? data.timezone : (data.timezone?.id || null);
         const city = data.city ? `${data.city}, ${data.country_code || data.country}` : 'Network IP';
 
         if (!isNaN(lat) && !isNaN(lon)) {
@@ -2203,14 +2283,11 @@ function updateTelemetry() {
   const elevFormatted = formatElevation(obs.elevation_m);
   document.getElementById('tel-observer').textContent = `${latStr}, ${lonStr} (${elevFormatted})`;
 
-  // Approximate Local Sidereal Time
+  // Local Sidereal Time from exact J2000 Julian Date
   const now = new Date();
-  const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
-  // Day of year approximation for LST
-  const startOfYear = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
-  const dayOfYear = (now - startOfYear) / 86400000;
-  const gmst = (18.697374558 + 24.06570982441908 * dayOfYear + utcHours) % 24;
-  const lstHours = (gmst + obs.longitude / 15.0 + 24) % 24;
+  const jd = now.getTime() / 86400000 + 2440587.5;
+  const gmst = (18.697374558 + 24.06570982441908 * (jd - 2451545.0)) % 24;
+  const lstHours = ((gmst + obs.longitude / 15.0) % 24 + 24) % 24;
 
   const h = Math.floor(lstHours).toString().padStart(2, '0');
   const m = Math.floor((lstHours * 60) % 60).toString().padStart(2, '0');

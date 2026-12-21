@@ -25,15 +25,22 @@ class MediaGenerator:
             return None
 
         slices = []
+        target_h: Optional[int] = None
         for p in image_paths:
             img = cv2.imread(str(p))
             if img is None:
                 continue
 
+            if target_h is None:
+                target_h = img.shape[0]
+            elif img.shape[0] != target_h:
+                new_w = max(1, int(round(img.shape[1] * target_h / img.shape[0])))
+                img = cv2.resize(img, (new_w, target_h), interpolation=cv2.INTER_AREA)
+
             h, w = img.shape[:2]
             mid_x = w // 2
             half_w = max(1, slice_width // 2)
-            col = img[:, mid_x - half_w : mid_x + half_w + (slice_width % 2)]
+            col = img[:, max(0, mid_x - half_w) : min(w, mid_x + half_w + (slice_width % 2))]
             # Average across the slice width to reduce noise
             avg_col = np.mean(col, axis=1, keepdims=True).astype(np.uint8)
             slices.append(avg_col)
@@ -61,7 +68,8 @@ class MediaGenerator:
             return None
 
         trails: Optional[np.ndarray] = None
-        min_thresh_val = int(threshold * 255)
+        target_size: Optional[tuple] = None
+        min_thresh_val = int(max(0.0, min(1.0, threshold)) * 255)
 
         for p in image_paths:
             img = cv2.imread(str(p))
@@ -69,7 +77,16 @@ class MediaGenerator:
                 continue
 
             if trails is None:
-                trails = img.copy()
+                target_size = (img.shape[1], img.shape[0])
+                trails = np.zeros_like(img) if min_thresh_val > 0 else img.copy()
+            elif (img.shape[1], img.shape[0]) != target_size:
+                img = cv2.resize(img, target_size, interpolation=cv2.INTER_AREA)
+
+            if min_thresh_val > 0:
+                gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+                mask = gray >= min_thresh_val
+                if np.any(mask):
+                    trails[mask] = np.maximum(trails[mask], img[mask])
             else:
                 # Maximum intensity projection
                 trails = np.maximum(trails, img)

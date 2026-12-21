@@ -41,9 +41,10 @@ services:
       - PYTHONUNBUFFERED=1
       - PORT=8080
       - TZ=${TZ:-UTC}
-      # Safe testing defaults on boot: non-recording Test Preview mode (prevents SD card/SSD exhaustion)
-      - AUTO_RECORD=false
-      - STARTUP_MODE=live_testing
+      # Optional startup overrides (uncomment to force these values on every container start,
+      # overriding changes saved in the Web UI):
+      # - AUTO_RECORD=false
+      # - STARTUP_MODE=live_testing
 
   # ----------------------------------------------------------------------------
   # Local RTL-SDR ADS-B Receiver via SDR-Enthusiasts readsb-protobuf

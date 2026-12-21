@@ -46,7 +46,7 @@ EXPOSE 8080
 
 # Healthcheck endpoint
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8080/api/config > /dev/null || exit 1
+    CMD curl -f http://localhost:8080/api/system/version > /dev/null || exit 1
 
 # Launch SkyMosaic
 ENTRYPOINT ["docker-entrypoint.sh"]

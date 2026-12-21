@@ -1039,7 +1039,7 @@ wheels = [
 
 [[package]]
 name = "skymosaic"
-version = "1.0.0"
+version = "1.0.7"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

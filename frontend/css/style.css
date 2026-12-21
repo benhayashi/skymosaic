@@ -1109,6 +1109,7 @@ input[type="range"] {
 
 .toast.toast-success { border-left-color: var(--accent-success); }
 .toast.toast-error { border-left-color: var(--accent-danger); }
+.toast.toast-warning { border-left-color: var(--accent-warning); }
 
 @keyframes slideIn {
   from { transform: translateX(100%); opacity: 0; }
